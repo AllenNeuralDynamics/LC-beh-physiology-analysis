@@ -6,7 +6,7 @@
 # QC + spike count over the whole session. Per-session caches go to CACHE_DIR:
 #   mesh_dist/{mesh}.csv   distance of every master-table unit to the mesh
 #   units/{session}.pkl    per unit: spike count, 60 s rate course, peak-channel template,
-#                          waveform shape, LV in the opto-free window (no drift cut)
+#                          waveform shape, LV and ISI CV2 in the opto-free window (no drift cut)
 #   psth/{session}_unit_{id}.pkl   task / spontaneous-lick PSTHs as saved by the unit pages
 #                          (unit_summary_DRN.store_psth format), recomputed when the cut changes
 #
@@ -159,26 +159,30 @@ def _session_unit_cache(session):
         w = np.asarray(r['waveform_mean'], float)
         ch = int(np.argmax(np.abs(w[WF_ALIGN, :])))  # peak channel as unit_summary_DRN_cover
         feats = waveform_features(w)
-        lv = np.nan
+        lv = cv2_isi = np.nan
         if spont is not None:
             s = st[(st >= spont[0]) & (st <= spont[1])]
             if len(s) >= LV_MIN_SPIKES:
                 isi = np.diff(s)
-                lv = local_variation(isi[isi > 0])
+                isi = isi[isi > 0]
+                lv = local_variation(isi)
+                # CV2 as utils.rhythmicity.isi_stats (the unit summary pages' cv2_isi)
+                cv2_isi = np.mean(2 * np.abs(np.diff(isi)) / (isi[1:] + isi[:-1])) if len(isi) >= 2 else np.nan
         rows.append({'unit_id': int(r['unit_id']), 'n_spikes': len(st),
                      'rate_course': (np.histogram(st, edges)[0] / RATE_BIN).astype(np.float32),
                      'wf': w[WF_ALIGN - WF_PRE:WF_ALIGN + WF_POST, ch].astype(np.float32),
-                     'lv': lv, **{k: feats[k] for k in ['trough_to_peak_ms', 'half_width_ms',
+                     'lv': lv, 'cv2_isi': cv2_isi, **{k: feats[k] for k in ['trough_to_peak_ms', 'half_width_ms',
                                                          'peak_trough_ratio', 'wf_amplitude']}})
     return {'session': session, 'rec_cut': rec, 'rate_t0': edges[0], 'spont_window': spont,
             'units': pd.DataFrame(rows)}
 
 
 def unit_cache(sessions, n_jobs=N_JOBS):
-    """Per-unit cache rows (session, unit_id, n_spikes, lv, waveform shape, wf, rate_course,
-    rate_t0, spont_window) for the given sessions; builds missing sessions in parallel."""
+    """Per-unit cache rows (session, unit_id, n_spikes, lv, cv2_isi, waveform shape, wf, rate_course,
+    rate_t0, spont_window) for the given sessions; builds missing or outdated sessions in parallel."""
     path = lambda s: os.path.join(CACHE_DIR, 'units', f'{s}.pkl')
-    missing = [s for s in sessions if not os.path.exists(path(s))]
+    # caches written before cv2_isi existed are rebuilt (columns are added without a version flag)
+    missing = [s for s in sessions if not os.path.exists(path(s)) or 'cv2_isi' not in _pickle(path(s))['units']]
     if missing:
         print(f'building unit cache for {len(missing)} sessions...')
         for s, c in zip(missing, Parallel(n_jobs=n_jobs)(delayed(_session_unit_cache)(s) for s in missing)):
@@ -569,11 +573,12 @@ def _finish_plane(ax, verts, meshes, sel, title, xd, yd, pad):
 
 
 def plane_maps(sel, meshes, context=('DR', 'wing'), color_by='group', palette=None, order=None,
-               figsize=(20, 6.5), pad=0.25):
+               figsize=(20, 6.5), pad=0.25, cmap='viridis', norm=None, cbar_label=None):
     """Chosen meshes (filled) and context meshes (outlined) in three planes, with the units.
     color_by: 'group' (tagged filled red, untagged open rings), 'nearest_mesh', a categorical column
     with palette {value: color} (drawn in `order`, first at the back; e.g. 'profile_go_cue' with
-    PROFILE_COLORS, the default for profile_* columns) or a numeric column such as 'dist_um'."""
+    PROFILE_COLORS, the default for profile_* columns) or a numeric column such as 'dist_um'
+    (cmap / norm, e.g. matplotlib.colors.LogNorm(), and cbar_label apply to numeric columns)."""
     fig, axes = plt.subplots(1, 3, figsize=figsize)
     verts, aq = _plane_background(meshes, context)
     cols = ['ML', 'AP', 'DV']
@@ -606,12 +611,12 @@ def plane_maps(sel, meshes, context=('DR', 'wing'), color_by='group', palette=No
             if n_none and ax is axes[0]:
                 ax.plot([], [], ' ', label=f'not classified (n={n_none}, not drawn)')
         else:
-            sc = ax.scatter(sel[cols[xd]], sel[cols[yd]], s=14, c=sel[color_by], cmap='viridis',
+            sc = ax.scatter(sel[cols[xd]], sel[cols[yd]], s=14, c=sel[color_by], cmap=cmap, norm=norm,
                             edgecolor='white', lw=0.3, zorder=2)
         _finish_plane(ax, verts, meshes, sel, title, xd, yd, pad)
     axes[0].legend(fontsize=8, frameon=False, loc='best')
     if sc is not None:
-        fig.colorbar(sc, ax=axes, shrink=0.7, label=color_by)
+        fig.colorbar(sc, ax=axes, shrink=0.7, label=cbar_label or color_by)
     return fig
 
 
@@ -643,7 +648,8 @@ def plane_maps_by_category(sel, meshes, col, palette=None, order=None, context=(
 
 METRICS = [('firing_rate', 'Firing rate (Hz)', 'log'), ('n_spikes', 'Spikes in session', 'log'),
            ('isi_violations_ratio', 'ISI violations ratio', 'linear'), ('snr', 'SNR', 'linear'),
-           ('lv', 'LV (ISI), opto-free window', 'linear'), ('trough_to_peak_ms', 'Trough to peak (ms)', 'linear'),
+           ('lv', 'LV (ISI), opto-free window', 'linear'), ('cv2_isi', 'CV2 (ISI), opto-free window', 'linear'),
+           ('trough_to_peak_ms', 'Trough to peak (ms)', 'linear'),
            ('half_width_ms', 'Trough half-width (ms)', 'linear'), ('wf_amplitude', 'Template amplitude (uV)', 'linear'),
            ('presence_ratio', 'Presence ratio', 'linear'), ('dist_um', 'Distance to nearest mesh (um)', 'linear'),
            ('DV', 'DV from bregma (mm)', 'linear'), ('depth', 'Probe depth (um)', 'linear')]

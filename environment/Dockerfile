@@ -7,8 +7,8 @@ ARG AWS_ACCESS_KEY_ID
 ARG AWS_DEFAULT_REGION
 ARG AWS_SECRET_ACCESS_KEY
 
-ENV CLAUDE_CODE_USE_BEDROCK=1
-ENV AWS_REGION=us-west-1
+ENV CLAUDE_CODE_USE_BEDROCK=0
+ENV AWS_REGION=us-west-2
 
 ARG GIT_ASKPASS
 ARG GIT_ACCESS_TOKEN
@@ -41,7 +41,7 @@ RUN pip install -U --no-cache-dir \
     open-ephys-python-tools==0.1.10 \
     pynwb==3.1.3 \
     pypdf2==3.0.1 \
-    spikeinterface[full]==0.103.0 \
+    spikeinterface[full]==0.105.2 \
     statsmodels==0.14.5 \
     wavpack-numcodecs==0.2.2 \
     natsort==8.4.0 \

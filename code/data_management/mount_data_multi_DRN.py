@@ -16,7 +16,7 @@ data_df = pd.read_csv(datalist_dir)
 data_df = data_df[data_df['session_id'].notna() & (data_df['session_id'] != "")]
 
 # %%
-col_to_attach = ['raw_data', 'sorted', 'model_stan']
+col_to_attach = ['raw_data', 'sorted', 'model_stan', 'model_stan_7params']
 
 # %%
 # Lists of strings for id and mount
@@ -47,10 +47,16 @@ for id, mount in zip(all_ids, all_mounts):
         lists = mount.split('_model_stan')
         aniID, dateObj, raw_id = parseSessionID(lists[0])
         
-        curr_mount = f'{aniID}_model_stan'
+        suffix = '_model_stan_7params' if mount.endswith('_model_stan_7params') else '_model_stan'
+        curr_mount = f'{aniID}{suffix}'
     all_mounts_new.append(curr_mount)   
         
 all_mounts = all_mounts_new
+
+# model_stan assets are per animal but listed per session -> drop repeated (id, mount) pairs
+pairs = list(dict.fromkeys(zip(all_ids, all_mounts)))
+all_ids = [p[0] for p in pairs]
+all_mounts = [p[1] for p in pairs]
 data_assets = [DataAssetAttachParams(id, mount) for id, mount in zip(all_ids, all_mounts)]
 
 # %%
