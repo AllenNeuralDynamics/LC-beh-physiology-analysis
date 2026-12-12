@@ -1,3 +1,6 @@
+import numcodecs.pickles
+numcodecs.pickles.ALLOW_UNSAFE_PICKLE_DECODE = True ##Added after upgrading spikeinterface to 0.105.2
+
 import numpy as np
 from scipy import stats
 import statsmodels.api as sm

@@ -579,7 +579,7 @@ def opto_plotting_session(session, data_type, target, resp_thresh=0.8, lat_thres
         opto_tagging_data = {'opto_tagging_df': opto_tagging_df_sess, 'opto_tagging_df_metrics': opto_tagging_df_sess_metrics}
         with open(os.path.join(session_dir[f'opto_dir_{data_type}'], f'{session}_opto_tagging_metrics.pkl'), 'wb') as f:
             pickle.dump(opto_tagging_data, f)
-    unit_count_pass = np.sum(np.array(target_pass_qc) & np.array(opto_pass))
+    unit_count_pass = np.sum(np.array(target_pass_qc, dtype=bool) & np.array(opto_pass, dtype=bool))  # dtype: empty unit list gives float arrays
     print(f'{unit_count_pass} out of {len(target_pass_qc)} units pass quality control and opto tagging')
     if plot:
         combine_pdf_big(session_dir[f'opto_dir_fig_{data_type}'], os.path.join(session_dir[f'opto_dir_{data_type}'], f'{session}_opto_tagging.pdf'))
