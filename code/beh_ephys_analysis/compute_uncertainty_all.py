@@ -8,9 +8,10 @@ Per session writes   scratch/<ani>/<session>/behavior/<session>_uncertainty.csv
 Combined file        scratch/uncertainty_all_sessions.csv
 
 One row per NWB trial (index = NWB trial index). Trials outside session_cut or
-without a response (animal_response == 2) have in_model = False and NaN values.
+without a response (animal_response == 2) have in_model = False. Trials outside the cut are all NaN;
+no-response trials inside it get EU carried forward (eu_filled = True; EU_sd stays NaN) and NaN UU.
 
-Columns: trial, goCue_start_time, reward_outcome_time, animal_response, in_model,
+Columns: trial, goCue_start_time, reward_outcome_time, animal_response, in_model, in_cut, eu_filled,
          EU, UU, aN, pe, Qdiff, EU_sd, UU_sd (sd across posterior draws),
          pChoice_replay_err (max |replay - saved pChoice| for the session; QC)
 
@@ -101,6 +102,15 @@ def process_animal(ani, n_draws, skip_failed):
         for col in ['EU', 'UU', 'aN', 'pe', 'Qdiff', 'EU_sd', 'UU_sd']:
             out[col] = np.nan
         out.loc[used, ['EU', 'UU', 'aN', 'pe', 'Qdiff']] = mean[['EU', 'UU', 'aN', 'pe', 'Qdiff']].values
+        # EU is a latent state that only updates on trials the model sees, so it is carried forward
+        # over no-response trials inside the session cut: EU = EU_post of the last modeled trial
+        # (initial value 0 before the first one). UU needs an outcome, so it stays NaN there.
+        out['in_cut'] = in_cut
+        post = pd.Series(np.nan, index=out.index)
+        post[used] = mean['EU_post'].values
+        carried = np.where(in_cut, post.ffill().shift(1).fillna(0.0), np.nan)
+        out['eu_filled'] = in_cut & ~used
+        out.loc[out['eu_filled'], 'EU'] = carried[out['eu_filled'].values]
         out.loc[used, 'EU_sd'] = EU.std(0)
         out.loc[used, 'UU_sd'] = UU.std(0)
         out['pChoice_replay_err'] = qc_err

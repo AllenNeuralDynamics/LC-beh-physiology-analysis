@@ -4,6 +4,8 @@ trial loop with the fitted session parameters.
 
 EU (peBar)  : running average of |PE|, the value in force when the trial is played
 UU (pePE)   : |PE_t| - EU_t  (signed, unclipped, as in the Stan code)
+EU_post     : peBar after the trial's update (= EU of the next trial; used to carry EU
+              across no-response trials, where the model state does not change)
 aN          : adaptive negative-PE learning rate after the trial's update
 """
 import numpy as np
@@ -31,7 +33,7 @@ def replay_uncertainty(choice, outcome, p, init_Q=0.0):
             Q[k] += p['aP'] * PE * (1 - peBar)
         Q[other] *= p['aF']
         peBar += p['aPE'] * pePE
-        rows.append(dict(EU=eu, UU=pePE, aN=aN, pe=PE,
+        rows.append(dict(EU=eu, EU_post=peBar, UU=pePE, aN=aN, pe=PE,
                          pChoice_replay=pChoice, Qdiff=Qdiff))  # pChoice_replay = P(right)
     return pd.DataFrame(rows)
 
@@ -60,5 +62,5 @@ def posterior_uncertainty(choice, outcome, samples, sess_idx, n_draws=1000):
         outs.append(o)
     EU = np.stack([o.EU.values for o in outs]); UU = np.stack([o.UU.values for o in outs])
     mean = pd.DataFrame({k: np.mean([o[k].values for o in outs], 0)
-                         for k in ['EU', 'UU', 'aN', 'pe', 'pChoice', 'Qdiff']})
+                         for k in ['EU', 'EU_post', 'UU', 'aN', 'pe', 'pChoice', 'Qdiff']})
     return mean, EU, UU
