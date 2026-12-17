@@ -16,7 +16,7 @@ data_df = pd.read_csv(datalist_dir)
 data_df = data_df[data_df['session_id'].notna() & (data_df['session_id'] != "")]
 
 # %%
-col_to_attach = ['raw_data', 'sorted', 'model_stan', 'model_stan_7params']
+col_to_attach = ['raw_data', 'sorted', 'model_stan', 'model_stan_7params','motion_energy']
 
 # %%
 # Lists of strings for id and mount
